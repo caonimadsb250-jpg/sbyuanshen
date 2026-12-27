@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>午夜便利店</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10131d;color:#f5f5f5;font-family:system-ui,sans-serif;text-align:center;touch-action:none}
+h1{font-size:24px;margin:14px 0 4px;color:#ffe08a}#hud{display:flex;justify-content:center;gap:18px;font-weight:700;margin:8px}
+canvas{display:block;width:min(94vw,480px);height:auto;margin:8px auto;background:#202a2a;border:3px solid #677477;border-radius:12px;image-rendering:pixelated}
+#hint{font-size:13px;color:#c4cbd0;margin:5px}
+.controls{display:grid;grid-template-columns:repeat(3,58px);grid-template-rows:repeat(2,48px);gap:5px;justify-content:center;margin:8px auto}
+button{border:0;border-radius:12px;background:#394557;color:white;font-size:22px;font-weight:bold;touch-action:none}
+.controls button:active,#restart:active{background:#687b91}
+#restart{font-size:16px;padding:10px 20px;margin:4px;background:#a64b52}
+#overlay{position:fixed;inset:0;background:#070a0ddd;display:flex;align-items:center;justify-content:center;padding:24px}
+.panel{max-width:340px;background:#202a35;border:2px solid #687a80;border-radius:18px;padding:22px}
+.panel h2{color:#ffdf91}.panel p{line-height:1.6;color:#e2e6e8}.panel button{padding:12px 24px;background:#a64b52;font-size:17px}
+</style></head><body>
+<h1>🌙 午夜便利店</h1>
+<div id="hud"><span>🔋 电池：<b id="count">0</b>/5</span><span>⏱️ <b id="time">0</b>秒</span></div>
+<canvas id="c" width="480" height="600"></canvas>
+<div id="hint">收集 5 个电池，打开出口！别让店里的东西抓到你。</div>
+<div class="controls">
+<div></div><button data-dir="up">⬆️</button><div></div>
+<button data-dir="left">⬅️</button><button data-dir="down">⬇️</button><button data-dir="right">➡️</button>
+</div>
+<button id="restart">重新开始</button>
+<div id="overlay"><div class="panel"><h2>🩸 欢迎光临</h2><p>凌晨 00:00，便利店的门锁上了。<br>收集散落在货架间的 5 个电池，打开出口。<br><b>小心！货架后面有东西在动……</b><br><br>电脑：WASD / 方向键<br>手机：使用屏幕方向键</p><button id="start">开始逃生</button></div></div>
+<script>
+const c=document.getElementById('c'),x=c.getContext('2d');
+const tile=40, cols=12, rows=15;
+const walls=new Set();
+// outer walls and shelves create winding corridors
+for(let i=0;i<cols;i++){walls.add(i);walls.add((rows-1)*cols+i)}
+for(let j=0;j<rows;j++){walls.add(j*cols);walls.add(j*cols+cols-1)}
+[[2,2,3],[6,2,3],[9,2,2],[2,5,2],[5,5,3],[9,6,2],[2,9,3],[6,9,2],[9,10,2],[3,12,2],[7,12,3]].forEach(([a,b,n])=>{for(let k=0;k<n;k++)walls.add(b*cols+a+k)});
+const center=(gx,gy)=>({x:gx*tile+20,y:gy*tile+20});
+const open=(gx,gy)=>gx>0&&gy>0&&gx<cols-1&&gy<rows-1&&!walls.has(gy*cols+gx);
+let player,monster,batteries,got,sec,started,ended,won,last=0,keys={};
+function reset(){player={...center(1,1),r:12};monster={...center(10,13),r:13};batteries=[[4,1],[8,4],[1,7],[7,7],[10,11]].map(([a,b])=>center(a,b));got=0;sec=0;ended=false;won=false;last=performance.now();document.getElementById('count').textContent=0;document.getElementById('time').textContent=0}
+function cell(p){return [Math.floor(p.x/tile),Math.floor(p.y/tile)]}
+function canMove(p,nx,ny,r){for(let yy=Math.floor((ny-r)/tile);yy<=Math.floor((ny+r)/tile);yy++)for(let xx=Math.floor((nx-r)/tile);xx<=Math.floor((nx+r)/tile);xx++){if(walls.has(yy*cols+xx))return false}return true}
+function move(p,dx,dy,speed){let nx=p.x+dx*speed,ny=p.y+dy*speed;if(canMove(p,nx,p.y,p.r))p.x=nx;if(canMove(p,p.x,ny,p.r))p.y=ny}
+function pathStep(){let [sx,sy]=cell(monster),[tx,ty]=cell(player),q=[[sx,sy]],prev=new Map([[sy*cols+sx,null]]),target=ty*cols+tx;while(q.length){let [a,b]=q.shift(),id=b*cols+a;if(id===target)break;for(let [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){let nx=a+dx,ny=b+dy,nid=ny*cols+nx;if(open(nx,ny)&&!prev.has(nid)){prev.set(nid,id);q.push([nx,ny])}}}if(!prev.has(target))return;let id=target;while(prev.get(id)!==sy*cols+sx&&prev.get(id)!==null)id=prev.get(id);let gx=id%cols,gy=Math.floor(id/cols),dest=center(gx,gy),dx=dest.x-monster.x,dy=dest.y-monster.y,d=Math.hypot(dx,dy)||1;move(monster,dx/d,dy/d,1.25+Math.min(sec/70,1.2))}
+function draw(){x.clearRect(0,0,480,600);
+for(let y=0;y<rows;y++)for(let xx=0;xx<cols;xx++){let px=xx*tile,py=y*tile;x.fillStyle=(xx+y)%2?'#293533':'#303d39';x.fillRect(px,py,tile,tile);x.strokeStyle='#354440';x.strokeRect(px,py,tile,tile);if(walls.has(y*cols+xx)){x.fillStyle='#59615d';x.fillRect(px+2,py+2,36,36);x.fillStyle='#747c72';x.fillRect(px+5,py+5,30,5);x.fillStyle='#3a4541';x.fillRect(px+5,py+14,30,20)}}
+batteries.forEach((b,i)=>{if(b){x.fillStyle='#ffe36e';x.beginPath();x.roundRect(b.x-8,b.y-12,16,24,4);x.fill();x.fillStyle='#fff4b0';x.fillRect(b.x-3,b.y-16,6,4);x.fillStyle='#8a641e';x.fillRect(b.x-2,b.y-5,4,12)}});
+let exit=center(10,1);x.fillStyle=got===5?'#39e58b':'#9a4448';x.fillRect(exit.x-15,exit.y-18,30,36);x.fillStyle='white';x.font='12px sans-serif';x.fillText('出口',exit.x-12,exit.y+4);
+x.fillStyle='#55c9ff';x.beginPath();x.arc(player.x,player.y,player.r,0,7);x.fill();x.fillStyle='#10212b';x.fillRect(player.x-6,player.y-3,4,4);x.fillRect(player.x+3,player.y-3,4,4);
+x.fillStyle='#d94a58';x.beginPath();x.arc(monster.x,monster.y,monster.r,0,7);x.fill();x.fillStyle='#fff';x.fillRect(monster.x-7,monster.y-4,4,4);x.fillRect(monster.x+4,monster.y-4,4,4);
+}
+function finish(win){ended=true;won=win;document.querySelector('.panel h2').textContent=win?'🎉 成功逃脱！':'💀 被抓到了！';document.querySelector('.panel p').innerHTML=win?'你终于逃出了午夜便利店。<br>这家店以后再也不来了。':'便利店又多了一位夜班员工……<br>再试一次，别被抓住！';document.getElementById('start').textContent='再玩一次';document.getElementById('overlay').style.display='flex'}
+function loop(t){if(!started)return;let dt=Math.min((t-last)/1000,.04);last=t;if(!ended){sec+=dt;document.getElementById('time').textContent=Math.floor(sec);let dx=0,dy=0;if(keys.ArrowLeft||keys.a)dx--;if(keys.ArrowRight||keys.d)dx++;if(keys.ArrowUp||keys.w)dy--;if(keys.ArrowDown||keys.s)dy++;let len=Math.hypot(dx,dy)||1;move(player,dx/len,dy/len,150*dt);pathStep();batteries=batteries.map(b=>b&&Math.hypot(player.x-b.x,player.y-b.y)<23?(got++,document.getElementById('count').textContent=got,null):b);if(Math.hypot(player.x-monster.x,player.y-monster.y)<player.r+monster.r)finish(false);let ex=center(10,1);if(got===5&&Math.hypot(player.x-ex.x,player.y-ex.y)<25)finish(true)}draw();requestAnimationFrame(loop)}
+document.addEventListener('keydown',e=>{keys[e.key]=true;if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault()});document.addEventListener('keyup',e=>keys[e.key]=false);
+document.querySelectorAll('[data-dir]').forEach(b=>{let d=b.dataset.dir,k={up:'ArrowUp',down:'ArrowDown',left:'ArrowLeft',right:'ArrowRight'}[d];b.addEventListener('pointerdown',e=>{e.preventDefault();keys[k]=true});['pointerup','pointercancel','pointerleave'].forEach(ev=>b.addEventListener(ev,()=>keys[k]=false))});
+document.getElementById('start').onclick=()=>{document.getElementById('overlay').style.display='none';reset();started=true;last=performance.now();requestAnimationFrame(loop)};
+document.getElementById('restart').onclick=()=>{document.getElementById('overlay').style.display='flex';document.querySelector('.panel h2').textContent='🩸 欢迎光临';document.querySelector('.panel p').innerHTML='收集 5 个电池，打开出口。<br>小心怪物！';document.getElementById('start').textContent='开始逃生';started=false;reset()};
+reset();draw();
+</script></body></html>
