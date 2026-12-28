@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>这个世界坏掉了：3D</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#87c9ee;font-family:system-ui,"Microsoft YaHei",sans-serif;touch-action:none}
+canvas{display:block}#hud{position:fixed;inset:0;pointer-events:none;color:white;text-shadow:0 2px 4px #17202a}
+#brand{position:absolute;left:14px;top:12px;background:#17202acc;padding:9px 13px;border:1px solid #ffffff55;border-radius:12px;font-weight:800}
+#mission{position:absolute;left:14px;top:66px;background:#17202acc;padding:10px 13px;border-radius:12px;max-width:260px;font-size:13px;line-height:1.5}
+#status{position:absolute;right:14px;top:14px;background:#17202acc;padding:9px 12px;border-radius:12px;font-size:12px}
+#toast{position:absolute;left:50%;top:23%;transform:translateX(-50%);background:#101820e8;padding:12px 18px;border-radius:14px;max-width:85%;text-align:center;opacity:0;transition:opacity .2s;font-weight:700}
+#cross{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:22px;opacity:.5}
+#controls{position:fixed;inset:0;pointer-events:none}
+#stick{position:absolute;left:22px;bottom:25px;width:126px;height:126px;border-radius:50%;background:#17202a55;border:2px solid #ffffff88;pointer-events:auto;touch-action:none}
+#nub{position:absolute;left:38px;top:38px;width:46px;height:46px;border-radius:50%;background:#ffffffbb;border:2px solid white}
+.action{position:absolute;right:18px;border:1px solid #ffffffaa;background:#17202acc;color:white;border-radius:15px;padding:13px 15px;font-weight:800;pointer-events:auto;touch-action: manipulation}
+#jump{bottom:30px}#interact{bottom:100px}#camera{bottom:170px}
+#hint{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);font-size:11px;background:#17202a99;padding:6px 9px;border-radius:9px;white-space:nowrap}
+#start{position:fixed;inset:0;background:linear-gradient(#13253699,#132536dd);display:flex;align-items:center;justify-content:center;color:white;z-index:5;padding:20px}
+.panel{max-width:440px;background:#17202af2;border:1px solid #ffffff44;border-radius:22px;padding:25px;text-align:center;box-shadow:0 20px 60px #0008}
+.panel h1{font-size:28px;margin:0 0 8px}.panel p{line-height:1.7;color:#d9e7f0;font-size:14px}
+#play{border:0;background:#ffd34e;color:#352800;font-size:18px;font-weight:900;padding:14px 32px;border-radius:14px;margin-top:8px}
+@media(min-width:800px){#stick{opacity:.55}#hint{font-size:12px}}
+</style>
+</head>
+<body>
+<div id="hud">
+ <div id="brand">🌆 这个世界坏掉了：3D</div>
+ <div id="mission">📌 新手任务<br>去找街边那个戴黄色帽子的NPC，靠近后按互动。</div>
+ <div id="status">❤️ 状态：精神正常（暂时）<br>📍 城市自由探索中</div>
+ <div id="toast"></div><div id="cross">+</div>
+</div>
+<div id="controls">
+ <div id="stick"><div id="nub"></div></div>
+ <button class="action" id="camera">👁 切换视角</button>
+ <button class="action" id="interact">💬 互动</button>
+ <button class="action" id="jump">⬆ 跳跃</button>
+ <div id="hint">手机：左侧摇杆移动 · 右侧按钮操作　电脑：WASD移动 / 空格跳跃 / E互动 / V切换视角</div>
+</div>
+<div id="start"><div class="panel"><h1>这个世界坏掉了：3D</h1><p>欢迎来到一座看起来很正常、实际上处处不对劲的城市。<br>你可以自由探索、和路人聊天、寻找奇怪事件。<br><b>这是一个可玩的3D开放世界原型。</b></p><button id="play">进入这个坏掉的世界</button></div></div>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+const scene=new THREE.Scene(); scene.background=new THREE.Color(0x8bd0f0); scene.fog=new THREE.Fog(0x8bd0f0,55,190);
+const camera=new THREE.PerspectiveCamera(70,innerWidth/innerHeight,.1,350);
+const renderer=new THREE.WebGLRenderer({antialias:true}); renderer.setPixelRatio(Math.min(devicePixelRatio,1.8)); renderer.setSize(innerWidth,innerHeight); renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap; document.body.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xffffff,0x667788,2.0));
+const sun=new THREE.DirectionalLight(0xffffff,2.2);sun.position.set(-35,65,30);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-90;sun.shadow.camera.right=90;sun.shadow.camera.top=90;sun.shadow.camera.bottom=-90;scene.add(sun);
+const mat=(c)=>new THREE.MeshStandardMaterial({color:c,roughness:.9});
+const grass=mat(0x75b96c),road=mat(0x424951),side=mat(0xc8c4ad),white=mat(0xf4edcf),dark=mat(0x30343b);
+function cube(x,y,z,sx,sy,sz,m,shadow=true){let o=new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz),m);o.position.set(x,y,z);o.castShadow=shadow;o.receiveShadow=true;scene.add(o);return o}
+cube(0,-.35,0,220,.5,220,grass);
+const obstacles=[];
+function block(x,z,w,d,h,color){cube(x,h/2,z,w,h,d,mat(color));obstacles.push({x,z,w,d});}
+// road grid
+for(let p=-90;p<=90;p+=30){cube(p,.01,0,9,.08,200,road,false);cube(0,.012,p,200,.08,9,road,false);}
+for(let x=-90;x<=90;x+=30)for(let z=-90;z<=90;z+=30){
+ for(let sx of [-9,9])for(let sz of [-9,9]){
+  let bx=x+sx,bz=z+sz,w=10+Math.random()*5,d=10+Math.random()*5,h=8+Math.random()*25;
+  let colors=[0xe8a66f,0x75a9bd,0xd7c47c,0xc98282,0x9e9acb,0x91b77e];
+  block(bx,bz,w,d,h,colors[Math.floor(Math.random()*colors.length)]);
+  // roof trim and windows
+  cube(bx,h+.12,bz,w+.25,.25,d+.25,mat(0xeee2c5),false);
+  for(let yy=3;yy<h-1;yy+=3.5){
+   for(let xx=-w/2+1.5;xx<w/2-1;xx+=3){
+    cube(bx+xx,yy,bz-d/2-.045,1.05,1.25,.08,mat(0x9bd5e8),false);
+    cube(bx+xx,yy,bz+d/2+.045,1.05,1.25,.08,mat(0x9bd5e8),false);
+   }
+  }
+ }
+}
+// sidewalks, street lamps and trees
+for(let p=-90;p<=90;p+=30)for(let q=-90;q<=90;q+=10){
+ if(Math.abs(q%30)>4){
+  for(let s of [-1,1]){
+   let lx=p+s*6.4,lz=q;
+   cube(lx,2.5,lz,.18,5,.18,dark,false);cube(lx,5.1,lz,.9,.16,.9,mat(0xffe6a1),false);
+  }
+ }
+}
+function tree(x,z){let trunk=cube(x,1.2,z,.7,2.4,.7,mat(0x795237));let crown=new THREE.Mesh(new THREE.IcosahedronGeometry(2.2,0),mat(0x368b50));crown.position.set(x,3.4,z);crown.castShadow=true;scene.add(crown)}
+for(let i=0;i<70;i++){let x=(Math.random()-.5)*180,z=(Math.random()-.5)*180;if(Math.abs(x%30)>7&&Math.abs(z%30)>7)tree(x,z)}
+// player character
+const player=new THREE.Group();scene.add(player);
+const body=new THREE.Mesh(new THREE.CapsuleGeometry(.48,.9,4,8),mat(0x347bd1));body.position.y=1.1;body.castShadow=true;player.add(body);
+const head=new THREE.Mesh(new THREE.SphereGeometry(.38,12,10),mat(0xf0c49b));head.position.y=2;head.castShadow=true;player.add(head);
+const hair=new THREE.Mesh(new THREE.SphereGeometry(.39,10,7,0,Math.PI*2,0,Math.PI/2),mat(0x45332a));hair.position.y=2.12;player.add(hair);
+const eyeMat=mat(0x222222);for(let s of [-1,1]){let e=new THREE.Mesh(new THREE.SphereGeometry(.045,8,8),eyeMat);e.position.set(s*.14,2.02,.32);player.add(e)}
+player.position.set(0,0,0);
+// NPCs
+const npcs=[];
+function npc(x,z,hatColor,kind){let g=new THREE.Group();g.position.set(x,0,z);scene.add(g);
+ let torso=new THREE.Mesh(new THREE.CapsuleGeometry(.42,.8,4,8),mat(kind===0?0xe7b342:0x9a6bd1));torso.position.y=1;g.add(torso);
+ let h=new THREE.Mesh(new THREE.SphereGeometry(.34,12,10),mat(0xe8bd98));h.position.y=1.85;g.add(h);
+ let hat=new THREE.Mesh(new THREE.CylinderGeometry(.38,.38,.16,12),mat(hatColor));hat.position.y=2.18;g.add(hat);
+ npcs.push({g,kind,baseX:x,baseZ:z,phase:Math.random()*6});
+}
+npc(8,4,0xffd52e,0);npc(-13,12,0xe84e4e,1);npc(23,-10,0x55d9a2,2);npc(-24,-18,0xffffff,3);npc(4,28,0xff8c42,4);
+let keys={},joy={x:0,y:0},yaw=0,firstPerson=false,vy=0,onGround=true,missionDone=false;
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.key===' ')e.preventDefault()});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+const stick=document.querySelector('#stick'),nub=document.querySelector('#nub');let active=false;
+function moveStick(e){let r=stick.getBoundingClientRect(),dx=e.clientX-(r.left+r.width/2),dy=e.clientY-(r.top+r.height/2),len=Math.hypot(dx,dy),max=42;if(len>max){dx*=max/len;dy*=max/len}joy.x=dx/max;joy.y=dy/max;nub.style.transform=`translate(${dx}px,${dy}px)`}
+stick.addEventListener('pointerdown',e=>{active=true;stick.setPointerCapture(e.pointerId);moveStick(e)});
+stick.addEventListener('pointermove',e=>{if(active)moveStick(e)});
+stick.addEventListener('pointerup',()=>{active=false;joy={x:0,y:0};nub.style.transform='translate(0,0)'});
+function say(t){let el=document.querySelector('#toast');el.textContent=t;el.style.opacity=1;clearTimeout(say.timer);say.timer=setTimeout(()=>el.style.opacity=0,2800)}
+function nearest(){let best=null,dist=1e9;for(let n of npcs){let d=player.position.distanceTo(n.g.position);if(d<dist){dist=d;best=n}}return dist<4?best:null}
+function interact(){let n=nearest();if(!n){say('附近没有可以互动的人。再走近一点试试！');return}
+ let lines=['路人：你好！听说这座城市的红绿灯会偷偷摸鱼。','路人：我刚刚点了一份外卖，外卖员说他还没出生。','路人：这里的房租很便宜，只要你不介意房子偶尔消失。','路人：你看起来像是刚从教程里走出来的。','路人：重大新闻！今天的天气预报说明天可能会有昨天。'];
+ say(lines[n.kind%lines.length]);if(!missionDone&&n.kind===0){missionDone=true;document.querySelector('#mission').innerHTML='✅ 新手任务完成！<br>奖励：城市居民的尊重（约等于零）。<br>继续自由探索，找找隐藏的荒诞事件！';say('🎉 任务完成！你获得了：一张不存在的城市荣誉证书。')}
+}
+document.querySelector('#interact').onclick=interact;
+document.querySelector('#jump').onclick=()=>{if(onGround){vy=8.5;onGround=false}};
+function toggleCam(){firstPerson=!firstPerson;say(firstPerson?'已切换第一人称视角':'已切换第三人称视角')}
+document.querySelector('#camera').onclick=toggleCam;
+document.querySelector('#play').onclick=()=>{document.querySelector('#start').style.display='none';say('欢迎！先去找黄色帽子的NPC聊聊吧。')};
+addEventListener('keydown',e=>{if(e.key.toLowerCase()==='e')interact();if(e.key.toLowerCase()==='v')toggleCam()});
+const clock=new THREE.Clock();
+function update(dt){
+ let forward=(keys.w||keys.arrowup?1:0)-(keys.s||keys.arrowdown?1:0)-joy.y;
+ let strafe=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+joy.x;
+ let mag=Math.hypot(forward,strafe);if(mag>1){forward/=mag;strafe/=mag}
+ let speed=keys.shift?11:7;
+ let dx=(Math.sin(yaw)*forward+Math.cos(yaw)*strafe)*speed*dt;
+ let dz=(Math.cos(yaw)*forward-Math.sin(yaw)*strafe)*speed*dt;
+ let nx=player.position.x+dx,nz=player.position.z+dz;
+ // simple building collision
+ function blocked(x,z){if(Math.abs(x)>103||Math.abs(z)>103)return true;return obstacles.some(o=>Math.abs(x-o.x)<o.w/2+.65&&Math.abs(z-o.z)<o.d/2+.65)}
+ if(!blocked(nx,player.position.z))player.position.x=nx;
+ if(!blocked(player.position.x,nz))player.position.z=nz;
+ if(mag>.08)player.rotation.y=Math.atan2(dx,dz);
+ if(keys[' ']&&onGround){vy=8.5;onGround=false}
+ vy-=20*dt;player.position.y+=vy*dt;if(player.position.y<=0){player.position.y=0;vy=0;onGround=true}
+ npcs.forEach(n=>{n.g.position.x=n.baseX+Math.sin(clock.elapsedTime*.5+n.phase)*1.1;n.g.position.z=n.baseZ+Math.cos(clock.elapsedTime*.4+n.phase)*.7});
+ let target=new THREE.Vector3();
+ if(firstPerson){target.set(player.position.x,player.position.y+2.05,player.position.z);camera.position.lerp(target,.2);let dir=new THREE.Vector3(Math.sin(yaw),0,Math.cos(yaw));camera.lookAt(target.clone().add(dir.multiplyScalar(12)))}
+ else{let offset=new THREE.Vector3(Math.sin(yaw)*-7,4.2,Math.cos(yaw)*-7);target.set(player.position.x+offset.x,player.position.y+offset.y,player.position.z+offset.z);camera.position.lerp(target,.12);camera.lookAt(player.position.x,player.position.y+1.2,player.position.z)}
+ player.visible=!firstPerson;
+ let n=nearest();document.querySelector('#interact').textContent=n?'💬 交谈':'💬 互动';
+}
+function loop(){requestAnimationFrame(loop);let dt=Math.min(clock.getDelta(),.04);update(dt);renderer.render(scene,camera)}loop();
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+</script>
+</body></html>
